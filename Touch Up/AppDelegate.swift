@@ -64,10 +64,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
         )
         
+        self.model.ensureInputMonitoringAccessForExclusiveTouchscreenAccess()
         self.model.touchManager.start()
         
         
-        if !model.isAccessibilityAccessGranted {
+        if !model.isAccessibilityAccessGranted ||
+            (model.isExclusiveTouchscreenAccessEnabled && !model.isInputMonitoringAccessGranted) {
             self.showPreferences(nil)
         }
         

@@ -9,6 +9,33 @@
 
 #import "HIDInterpreter.h"
 #import "TUCCursorUtilities.h"
+#import <IOKit/hidsystem/IOHIDLib.h>
+
+static void TUCInputLog(NSString *format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+
+    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+    formatter.dateFormat = @"yyyy-MM-dd HH:mm:ss";
+    NSString *line = [NSString stringWithFormat:@"%@ [Input] %@\n",
+                      [formatter stringFromDate:[NSDate date]],
+                      message];
+
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"touch-up-hid.log"];
+    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (!handle) {
+        [line writeToFile:path
+               atomically:YES
+                 encoding:NSUTF8StringEncoding
+                    error:nil];
+        return;
+    }
+    [handle seekToEndOfFile];
+    [handle writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+    [handle closeFile];
+}
 
 @interface TUCTouchInputManager ()
 
@@ -33,6 +60,7 @@
 #pragma mark   Start & Stop
 
 - (void)start {
+    TUCInputLog(@"start touch input manager");
     
     __weak id weakSelf = self;
     
@@ -45,22 +73,45 @@
 }
 
 - (void)stop {
+    TUCInputLog(@"stop touch input manager");
     CloseHIDManager();
 }
 
 - (void)setTouchscreensSeized:(BOOL)seized {
+    TUCInputLog(@"set exclusive touchscreen access=%d", seized);
     SetTouchDevicesSeized(seized);
+}
+
+- (BOOL)isInputMonitoringAccessGranted {
+    IOHIDAccessType access = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent);
+    BOOL granted = access == kIOHIDAccessTypeGranted;
+    TUCInputLog(@"input monitoring access=%d raw=%d", granted, access);
+    return granted;
+}
+
+- (BOOL)requestInputMonitoringAccess {
+    BOOL granted = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent);
+    TUCInputLog(@"request input monitoring access result=%d", granted);
+    return granted;
 }
 
 
 - (void)didConnectTouchscreenWithLocationID:(uint32_t)locationID {
     self.frameIDsByLocationID[@(locationID)] = @0;
     [self.delegate touchscreenDidConnectWithLocationID:locationID];
+    TUCScreen *screen = [self touchscreenForLocationID:locationID];
+    TUCInputLog(@"touchscreen connected location=0x%08x mappedScreen=\"%@\" displayID=%lu frame=%@ native=%@",
+                locationID,
+                screen.name,
+                (unsigned long)screen.id,
+                NSStringFromRect(screen.frame),
+                NSStringFromSize(screen.nativeResolution));
 }
 
 - (void)didDisconnectTouchscreenWithLocationID:(uint32_t)locationID {
     [self.frameIDsByLocationID removeObjectForKey:@(locationID)];
     [self.delegate touchscreenDidDisconnectWithLocationID:locationID];
+    TUCInputLog(@"touchscreen disconnected location=0x%08x", locationID);
 }
 
 
@@ -108,6 +159,7 @@
  Most important event handling callback: it posts the events to the system where the touches need to go
  */
 - (void)updateTouch:(NSInteger)contactID locationID:(uint32_t)locationID withLocation:(CGPoint)digitizerPoint onSurface:(BOOL)isOnSurface tooLargeForFinger:(BOOL)confidenceFlag {
+    static NSInteger loggedTouchUpdates = 0;
     
     // assume that this is an erroneous message!!!
     if (self.ignoreOriginTouches && CGPointEqualToPoint(digitizerPoint, CGPointZero)) {
@@ -115,6 +167,19 @@
     }
     
     CGPoint point = [self convertDigitizerPointToRelativeScreenPoint:digitizerPoint locationID:locationID];
+    if (loggedTouchUpdates < 80) {
+        TUCScreen *screen = [self touchscreenForLocationID:locationID];
+        TUCInputLog(@"update touch location=0x%08x contact=%ld raw=%@ relative=%@ onSurface=%d valid=%d screen=\"%@\" frame=%@",
+                    locationID,
+                    (long)contactID,
+                    NSStringFromPoint(digitizerPoint),
+                    NSStringFromPoint(point),
+                    isOnSurface,
+                    confidenceFlag,
+                    screen.name,
+                    NSStringFromRect(screen.frame));
+        loggedTouchUpdates++;
+    }
     
     BOOL isNewTouch = NO;
     TUCTouch *touch = [self obtainTouchWithID:contactID locationID:locationID isNew:&isNewTouch];
@@ -339,6 +404,7 @@
 
 
 - (void)performMouseEventForGesture:(TUCCursorGesture)gesture {
+    static NSInteger loggedMouseEvents = 0;
     TUCTouch *touch = self.cursorTouch;
     
     CGPoint screenLocation = [self convertScreenPointRelativeToAbsolute:touch.location locationID:touch.locationID];
@@ -347,6 +413,20 @@
     TUCCursorUtilities *utils = [TUCCursorUtilities sharedInstance];
     
     TUCCursorAction action = [self actionForGesture:gesture];
+    if (loggedMouseEvents < 80) {
+        TUCScreen *screen = [self touchscreenForLocationID:touch.locationID];
+        TUCInputLog(@"mouse event location=0x%08x gesture=%ld action=%ld phase=%lu relative=%@ absolute=%@ screen=\"%@\" displayID=%lu frame=%@",
+                    touch.locationID,
+                    (long)gesture,
+                    (long)action,
+                    (unsigned long)touch.phase,
+                    NSStringFromPoint(touch.location),
+                    NSStringFromPoint(screenLocation),
+                    screen.name,
+                    (unsigned long)screen.id,
+                    NSStringFromRect(screen.frame));
+        loggedMouseEvents++;
+    }
     
     CGFloat doubleClickSpan = self.doubleClickTolerance * [[self touchscreenForLocationID:touch.locationID] pixelsPerMM];
     [[TUCCursorUtilities sharedInstance] setDoubleClickTolerance:doubleClickSpan];

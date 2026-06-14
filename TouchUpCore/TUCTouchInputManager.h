@@ -62,6 +62,9 @@ NS_ASSUME_NONNULL_BEGIN
  */
 - (void)setTouchscreensSeized:(BOOL)seized;
 
+- (BOOL)isInputMonitoringAccessGranted;
+- (BOOL)requestInputMonitoringAccess;
+
 
 
 - (CGPoint)convertScreenPointRelativeToAbsolute:(CGPoint)relativePoint locationID:(uint32_t)locationID;

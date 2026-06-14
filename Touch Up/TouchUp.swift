@@ -25,6 +25,7 @@ class TouchUp: NSObject, ObservableObject {
     @Published var doubleClickDistance: CGFloat = 3 //mm
     @Published var errorResistance: NSInteger = 0 // num of Reports to wait before cancelling a touch
     @Published var ignoreOriginTouches: Bool = false
+    @Published var isExclusiveTouchscreenAccessEnabled = true
     
     @Published var isScrollingWithOneFingerEnabled = false
     @Published var isSecondaryClickEnabled = false
@@ -52,6 +53,7 @@ class TouchUp: NSObject, ObservableObject {
 
 
     @Published var isAccessibilityAccessGranted = false
+    @Published var isInputMonitoringAccessGranted = false
 
 
     @objc func screenParametersDidChange() {
@@ -84,6 +86,37 @@ class TouchUp: NSObject, ObservableObject {
         (NSApp.delegate as? AppDelegate)?.settingsWindow.close()
         self.isAccessibilityAccessGranted = true
     }
+
+    func checkInputMonitoringAccessGranted() {
+        self.isInputMonitoringAccessGranted = self.touchManager.isInputMonitoringAccessGranted()
+    }
+
+    func grantInputMonitoringAccess() {
+        self.isInputMonitoringAccessGranted = self.touchManager.requestInputMonitoringAccess()
+        if !self.isInputMonitoringAccessGranted {
+            openInputMonitoringSettings()
+        }
+    }
+
+    func ensureInputMonitoringAccessForExclusiveTouchscreenAccess() {
+        checkInputMonitoringAccessGranted()
+        guard isExclusiveTouchscreenAccessEnabled && !isInputMonitoringAccessGranted else { return }
+        grantInputMonitoringAccess()
+    }
+
+    func openInputMonitoringSettings() {
+        let urls = [
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ListenEvent"
+        ]
+
+        for value in urls {
+            guard let url = URL(string: value) else { continue }
+            if NSWorkspace.shared.open(url) {
+                return
+            }
+        }
+    }
     
     
     override init() {
@@ -101,6 +134,7 @@ class TouchUp: NSObject, ObservableObject {
         initPreferences()
         
         checkAccessibilityAccessGranted()
+        checkInputMonitoringAccessGranted()
     }
     
     
@@ -122,6 +156,7 @@ extension TouchUp {
             "doubleClickDistance" : 8,
             "errorResistance" : 4,
             "ignoreOriginTouches" : true,
+            "isExclusiveTouchscreenAccessEnabled" : true,
 
             "isScrollingWithOneFingerEnabled" : true,
             "isSecondaryClickEnabled" : true,
@@ -135,6 +170,7 @@ extension TouchUp {
         doubleClickDistance = defaults.double(forKey: "doubleClickDistance")
         errorResistance = defaults.integer(forKey: "errorResistance")
         ignoreOriginTouches = defaults.bool(forKey: "ignoreOriginTouches")
+        isExclusiveTouchscreenAccessEnabled = defaults.bool(forKey: "isExclusiveTouchscreenAccessEnabled")
 
 
         self.observers = [
@@ -142,7 +178,10 @@ extension TouchUp {
             $holdDuration.assign(to: \.holdDuration, on: touchManager),
             $doubleClickDistance.assign(to: \.doubleClickTolerance, on: touchManager),
             $errorResistance.assign(to: \.errorResistance, on: touchManager),
-            $ignoreOriginTouches.assign(to: \.ignoreOriginTouches, on: touchManager)
+            $ignoreOriginTouches.assign(to: \.ignoreOriginTouches, on: touchManager),
+            $isExclusiveTouchscreenAccessEnabled.sink { [touchManager] enabled in
+                touchManager.setTouchscreensSeized(enabled)
+            }
         ]
         
         
@@ -161,8 +200,9 @@ extension TouchUp {
         
         defaults.set(holdDuration, forKey: "holdDuration")
         defaults.set(doubleClickDistance, forKey: "doubleClickDistance")
-        defaults.set(errorResistance, forKey: "$errorResistance")
+        defaults.set(errorResistance, forKey: "errorResistance")
         defaults.set(ignoreOriginTouches, forKey: "ignoreOriginTouches")
+        defaults.set(isExclusiveTouchscreenAccessEnabled, forKey: "isExclusiveTouchscreenAccessEnabled")
 
         defaults.set(isScrollingWithOneFingerEnabled, forKey: "isScrollingWithOneFingerEnabled")
         defaults.set(isSecondaryClickEnabled, forKey: "isSecondaryClickEnabled")
@@ -402,6 +442,10 @@ extension TouchUp {
         case \.ignoreOriginTouches:
             return("Ignore Origin Touches",
                    "If your touchscreen randomly sends coordinate (0,0) in its datastream, toggle this option to make input more stable.")
+
+        case \.isExclusiveTouchscreenAccessEnabled:
+            return("Exclusive Touchscreen Access",
+                   "Prevents macOS from also treating the touchscreen as a mouse or trackpad while Touch Up is using it.")
             
         case \.errorResistance:
             return("Error Resistance",

@@ -11,6 +11,7 @@ import TouchUpCore
 struct SettingsView: View {
     
     @ObservedObject var model: TouchUp
+    @State private var didOpenInputMonitoringSettings = false
     
     var welcomeBanner: some View {
         Group {
@@ -27,6 +28,26 @@ struct SettingsView: View {
                 } label: {
                     
                     Text("Grant Accessibility Access")
+                }
+                .buttonStyle(BorderedProminentButtonStyle())
+            }
+        }
+    }
+
+    var inputMonitoringBanner: some View {
+        Group {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Input Monitoring Access Required")
+                    .font(.title2)
+                Text("Exclusive touchscreen access needs Input Monitoring permission so Touch Up can capture the ILITEK-TP pointer interface before macOS treats it like a normal mouse.")
+            }
+
+            HStack {
+                Spacer()
+                Button {
+                    model.grantInputMonitoringAccess()
+                } label: {
+                    Text("Grant Input Monitoring Access")
                 }
                 .buttonStyle(BorderedProminentButtonStyle())
             }
@@ -98,6 +119,10 @@ struct SettingsView: View {
                 SettingsExplanationLabel(labels: model.uiLabels(for: \.ignoreOriginTouches))
             }
 
+            Toggle(isOn: $model.isExclusiveTouchscreenAccessEnabled) {
+                SettingsExplanationLabel(labels: model.uiLabels(for: \.isExclusiveTouchscreenAccessEnabled))
+            }
+
             Toggle(isOn: $model.areAdditionalDigitizerRotationSettingsVisible) {
                 SettingsExplanationLabel(labels: model.uiLabels(for: \.areAdditionalDigitizerRotationSettingsVisible))
             }
@@ -142,6 +167,19 @@ struct SettingsView: View {
                             .foregroundColor(.clear)
                     }
 
+                }
+
+                if model.isExclusiveTouchscreenAccessEnabled && !model.isInputMonitoringAccessGranted {
+                    Section {
+                        inputMonitoringBanner
+                            .onAppear {
+                                guard !didOpenInputMonitoringSettings else { return }
+                                didOpenInputMonitoringSettings = true
+                                model.openInputMonitoringSettings()
+                            }
+                    } footer: {
+                        Text("After granting access, restart Touch Up so macOS applies the permission to the HID connection.")
+                    }
                 }
                 
                 Section {
